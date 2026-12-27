@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><meta name="theme-color" content="#1f7a4d">
+<style>body{margin:0}[hidden]{display:none!important}</style>
+<title>Calorie log</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="A calorie counter and food diary. Search a food, enter the grams eaten, and see the total for each day with a history of past days.">
+<style>
+/* one column: day total, add food, what was eaten, past days */
+:root{--bg:#f3f6f4;--card:#fff;--fg:#17241d;--mute:#5c6b63;--line:#d5ded9;--accent:#1f7a4d;--on:#fff;--bad:#a8332a}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#101613;--card:#18211c;--fg:#e8efeb;--mute:#97a69e;--line:#2b3831;--accent:#5ecf94;--on:#08130d;--bad:#ff8a7f;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#101613;--card:#18211c;--fg:#e8efeb;--mute:#97a69e;--line:#2b3831;--accent:#5ecf94;--on:#08130d;--bad:#ff8a7f;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding-block:16px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h2{font-size:15px;margin:28px 0 8px}
+button,input{font:inherit;color:inherit;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:11px 12px;box-sizing:border-box}
+button{cursor:pointer}button:disabled{opacity:.5}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input,select{width:100%;min-width:0}select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:11px 12px}
+.primary{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}
+.nav{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.total{text-align:center;margin:14px 0 18px;font-variant-numeric:tabular-nums}
+.total b{font-size:56px;line-height:1.1;display:block;color:var(--accent)}
+.mute{color:var(--mute);font-size:14px}
+ul{list-style:none;margin:8px 0 0;padding:0}
+li{display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--line);padding:8px 0;min-width:0}
+li>span{flex:1;min-width:0;overflow-wrap:anywhere}
+a{color:var(--accent)}
+li button.row{flex:1;display:flex;justify-content:space-between;gap:8px;text-align:left}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:10px;display:grid;gap:8px}
+.two{display:flex;gap:8px}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px}.tabs [aria-pressed="true"]{background:var(--accent);color:var(--on);border-color:var(--accent)}
+.goals{display:grid;grid-template-columns:1fr 1fr;gap:8px}label{font-size:14px;min-width:0}summary{cursor:pointer;font-weight:600}details.box{display:block}details[open]>*:not(summary){margin-top:8px}
+#months,#gmonths{touch-action:pan-y}#months .nav,#gmonths .nav{margin:12px 0 8px}
+.grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+.grid button{padding:6px 0;border-radius:8px;min-height:48px;line-height:1.2}.grid small{display:block;font-size:10px}
+.grid .done{background:var(--card);border:2px solid var(--mute)}.grid .hit{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:700}
+.macros{display:flex;justify-content:center;gap:28px;margin-top:8px;font-size:14px}.macros strong{display:block;font-size:20px}
+#msg{color:var(--bad);font-size:14px;min-height:1.4em;margin:8px 0 0}
+</style>
+</head><body>
+<main>
+<div class="tabs"><button id="tlog" aria-pressed="true">Log</button><button id="tgym" aria-pressed="false">Workouts</button></div>
+<section id="logview">
+<div class="nav"><button id="prev" aria-label="Previous day">‹</button><strong id="day"></strong><button id="next" aria-label="Next day">›</button></div>
+<div class="total"><b id="sum">0</b><span class="mute">kcal</span>
+<div class="macros"><div><strong id="mp">0 g</strong>Protein</div><div><strong id="mc">0 g</strong>Carbs</div><div><strong id="mf">0 g</strong>Fat</div></div>
+<div class="mute" id="partial"></div></div>
+<input id="q" type="search" placeholder="Search a food, e.g. banana" aria-label="Search food" autocomplete="off">
+<ul id="results"></ul>
+<div id="pick" class="box" hidden>
+  <strong id="pname"></strong>
+  <div class="two"><input id="grams" type="number" inputmode="decimal" min="1" placeholder="Grams eaten" aria-label="Grams eaten"><button id="add" class="primary">Add</button></div>
+  <span class="mute" id="preview"></span>
+</div>
+<div id="custom" class="box" hidden>
+  <strong id="ctitle"></strong>
+  <span class="mute">Type the values per 100 g from the package label. Macros are optional.</span>
+  <input id="kcal" type="number" inputmode="decimal" min="0" placeholder="kcal per 100 g" aria-label="kcal per 100 g">
+  <div class="two"><input id="prot" type="number" inputmode="decimal" min="0" placeholder="Protein g" aria-label="Protein grams per 100 g"><input id="carb" type="number" inputmode="decimal" min="0" placeholder="Carbs g" aria-label="Carbs grams per 100 g"><input id="fat" type="number" inputmode="decimal" min="0" placeholder="Fat g" aria-label="Fat grams per 100 g"></div>
+  <button id="save" class="primary">Save</button>
+  <button id="ask" hidden>Ask Claude for an estimate</button>
+  <span class="mute" id="note"></span>
+</div>
+<p id="msg" role="status"></p>
+<h2>Eaten</h2>
+<ul id="eaten"></ul>
+<h2>Weight</h2>
+<div class="two"><input id="weight" type="number" inputmode="decimal" step="0.1" placeholder="Weight in kg" aria-label="Weight in kg for this day"><button id="wsave" class="primary">Save</button></div>
+<p class="mute" id="wnote"></p>
+<svg id="chart" viewBox="0 0 300 160" width="100%" role="img" aria-label="Weight over time"></svg>
+<ul id="weights"></ul>
+<details class="box" id="goalbox"><summary>My daily goals</summary>
+  <div class="goals"><label>Calories (kcal)<input id="gk" type="number" inputmode="decimal" min="0"></label><label>Protein (g)<input id="gp" type="number" inputmode="decimal" min="0"></label><label>Carbs (g)<input id="gc" type="number" inputmode="decimal" min="0"></label><label>Fat (g)<input id="gf" type="number" inputmode="decimal" min="0"></label></div>
+  <button id="gsave" class="primary">Save goals</button>
+  <span class="mute" id="gnote">Leave a box empty if you don't want that goal.</span>
+</details>
+<h2>Food calendar</h2>
+<p class="mute" id="legend"></p>
+<div id="months"></div>
+</section>
+<section id="gymview" hidden>
+<div class="nav"><button id="gprev" aria-label="Previous day">‹</button><strong id="gday"></strong><button id="gnext" aria-label="Next day">›</button></div>
+<div class="box">
+  <input id="ex" list="exlist" placeholder="Exercise, e.g. Bench press" aria-label="Exercise" autocomplete="off"><datalist id="exlist"></datalist>
+  <div class="two"><input id="lw" type="number" inputmode="decimal" min="0" step="0.5" placeholder="Weight (kg)" aria-label="Weight lifted in kg"><input id="lr" type="number" inputmode="numeric" min="1" placeholder="Reps" aria-label="Reps"></div>
+  <button id="ladd" class="primary">Add set</button>
+  <span class="mute">Leave weight empty for bodyweight exercises.</span>
+</div>
+<ul id="sets"></ul>
+<h2>Progress</h2>
+<select id="exsel" aria-label="Exercise to graph"></select>
+<p class="mute" id="gempty">Add a set to see your graphs.</p>
+<div id="graphs"><p class="mute" id="gtitle"></p><svg id="cw" viewBox="0 0 300 160" width="100%" role="img" aria-label="Exercise progress over time"></svg></div>
+<h2>Workout calendar</h2>
+<div id="gmonths"></div>
+</section>
+<p class="mute">Food database: <a href="https://tempolife.app">TempoLife</a> (CC BY 4.0), largely USDA data. Entries were filtered and rounded.</p>
+<h2>Backup</h2>
+<p class="mute">Your data is stored only on this phone. Save a backup now and then.</p>
+<div class="two"><button id="backup">Save backup</button><button id="restore">Restore backup</button></div>
+<input id="file" type="file" accept=".json,application/json" hidden>
+</main>
+<script>
+let FOODS=[], loading=true;
+const fmt=(f,g=100)=>"P "+Math.round(f.p*g/100)+" g · C "+Math.round(f.c*g/100)+" g · F "+Math.round(f.f*g/100)+" g";
+const macros=(f,g)=>f.p==null?"macros unknown":fmt(f,g);
+const $=id=>document.getElementById(id);
+const key=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+let today=key(new Date()), date=today, days={}, mine=[], goals={}, frozen={}, weights={}, lifts={}, picked=null, ready=false, col=null, ai=null;
+
+const say=t=>$("msg").textContent=t;
+const total=items=>Math.round(items.reduce((s,i)=>s+i.g*i.k/100,0));
+const sumOf=(items,x)=>Math.round(items.reduce((s,i)=>s+i.g*(i[x]||0)/100,0));
+/* protein: at least 90% of goal; everything else: within 10% either way */
+const goalsFor=k=>frozen[k]||goals;
+const hit=k=>{const items=days[k]||[], goals=goalsFor(k), set=["k","p","c","f"].filter(x=>goals[x]>0);
+  return items.length>0&&set.length>0&&set.every(x=>{const v=sumOf(items,x)/goals[x];return x==="p"?v>=.9:v>=.9&&v<=1.1})};
+const label=k=>k===today?"Today":new Date(k+"T12:00").toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",year:"numeric"});
+function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
+
+function render(){
+  const items=days[date]||[];
+  $("day").textContent=label(date);
+  $("next").disabled=date>=today;
+  $("partial").textContent=items.some(i=>i.p==null)?"Some items have no macros, so those totals are low.":"";
+  $("add").disabled=$("save").disabled=!ready;
+  $("eaten").replaceChildren(...items.map((it,n)=>{
+    const li=el("li"), s=el("span",it.n);
+    s.append(el("div",it.g+" g · "+macros(it,it.g),"mute"));
+    const x=el("button","✕");x.setAttribute("aria-label","Remove "+it.n);x.disabled=!ready;
+    x.onclick=()=>setDay(date,items.filter((_,i)=>i!==n));
+    li.append(s,el("strong",Math.round(it.g*it.k/100)+" kcal"),x);return li}));
+  if(!items.length)$("eaten").append(el("li",ready?"Nothing logged for this day yet.":"Loading…","mute"));
+  for(const [id,x,u] of [["sum","k",""],["mp","p"," g"],["mc","c"," g"],["mf","f"," g"]]){
+    const v=x==="k"?total(items):sumOf(items,x);$(id).textContent=v+(goalsFor(date)[x]>0?" / "+goalsFor(date)[x]:"")+u}
+  $("save").disabled=$("add").disabled=$("gsave").disabled=!ready;
+  calendar();
+  weightView();
+  gym();
+}
+function drawChart(c,data,unit){
+  const keys=Object.keys(data).sort();c.style.display=keys.length?"":"none";
+  if(keys.length){
+    const t=k=>new Date(k+"T12:00").getTime(), v=keys.map(k=>data[k]), lo=Math.min(...v), hi=Math.max(...v);
+    const span=t(keys.at(-1))-t(keys[0]), x=k=>span?46+246*(t(k)-t(keys[0]))/span:169, y=n=>hi===lo?70:120-100*(n-lo)/(hi-lo);
+    const txt=(a,b,str,end)=>'<text x="'+a+'" y="'+b+'" font-size="11" fill="var(--mute)" text-anchor="'+(end||"start")+'">'+str+'</text>';
+    const day=k=>new Date(k+"T12:00").toLocaleDateString("en-GB",{day:"numeric",month:"short"});
+    c.innerHTML=(hi===lo?[hi]:[hi,(hi+lo)/2,lo]).map(n=>'<line x1="40" x2="296" y1="'+y(n)+'" y2="'+y(n)+'" stroke="var(--line)"/>'+txt(34,y(n)+4,Math.round(n*10)/10,"end")).join("")
+      +'<polyline fill="none" stroke="var(--accent)" stroke-width="2" points="'+keys.map(k=>x(k)+","+y(+data[k])).join(" ")+'"/>'
+      +keys.map(k=>'<circle r="3.5" fill="var(--accent)" cx="'+x(k)+'" cy="'+y(+data[k])+'"/>').join("")
+      +(span?txt(46,150,day(keys[0]))+txt(292,150,day(keys.at(-1)),"end"):txt(169,150,day(keys[0]),"middle"))+txt(0,10,unit);
+  }
+}
+let shown;
+function weightView(){
+  const w=weights[date], sig=date+":"+w;
+  if(sig!==shown){$("weight").value=w??"";shown=sig}
+  $("wsave").disabled=!ready;
+  const keys=Object.keys(weights).filter(k=>weights[k]).sort();
+  $("wnote").textContent=keys.length?"Saved for the day shown at the top. Clear the box and save to remove it.":"Enter today's weight to start tracking.";
+  drawChart($("chart"),weights,"kg");
+  $("weights").replaceChildren(...keys.slice().reverse().map(k=>{
+    const li=el("li"),b=el("button",null,"row");
+    b.append(el("span",label(k)),el("strong",weights[k]+" kg"));
+    b.onclick=()=>{date=k;render();scrollTo({top:0})};li.append(b);return li}));
+}
+$("wsave").onclick=()=>{
+  const v=$("weight").value.replace(",",".");
+  if(v!==""&&!(+v>=20&&+v<=400))return say("Enter a weight between 20 and 400 kg.");
+  say("");
+  if(v==="")delete weights[date];else weights[date]=Math.round(+v*10)/10;
+  render();write(date,dayDoc(date));
+};
+function calendar(){
+  const keys=Object.keys(days).filter(k=>days[k].length).sort();
+  const any=["k","p","c","f"].some(x=>goals[x]>0);
+  $("legend").textContent=(any?"Green: you hit your goals (protein at least 90%, others within 10%). Past days keep the goals they had. Outlined: tracked, goal not hit.":"Set your daily goals above to get green days. Outlined days are tracked.")+" "+keys.filter(k=>hit(k)).length+" of "+keys.length+" tracked days hit.";
+  months($("months"),(c,k)=>{
+    const items=days[k]||[];
+    if(items.length){c.className=hit(k)?"done hit":"done";c.append(el("small",String(total(items))))}
+    c.setAttribute("aria-label",label(k)+(items.length?", "+total(items)+" kcal"+(hit(k)?", goals hit":""):", not tracked"));
+    c.onclick=()=>{date=k;render();scrollTo({top:0})}});
+}
+const back={}, redraw={};
+function months(box,cell){
+  redraw[box.id]=()=>months(box,cell);
+  const off=back[box.id]||0, now=new Date(today+"T12:00");
+  const m=new Date(now.getFullYear(),now.getMonth()-off,1,12);
+  const go=n=>{back[box.id]=Math.max(0,off+n);redraw[box.id]()};
+  const nav=el("div",null,"nav"), prev=el("button","‹"), next=el("button","›");
+  prev.setAttribute("aria-label","Previous month");next.setAttribute("aria-label","Next month");
+  prev.onclick=()=>go(1);next.onclick=()=>go(-1);next.disabled=!off;
+  nav.append(prev,el("strong",m.toLocaleDateString("en-GB",{month:"long",year:"numeric"})),next);
+  const grid=el("div",null,"grid");
+  for(const d of ["Mo","Tu","We","Th","Fr","Sa","Su"])grid.append(el("span",d,"mute"));
+  for(let i=(m.getDay()+6)%7;i>0;i--)grid.append(el("span"));
+  const last=new Date(m.getFullYear(),m.getMonth()+1,0).getDate();
+  for(let n=1;n<=last;n++){
+    const k=key(new Date(m.getFullYear(),m.getMonth(),n)), c=el("button",String(n));
+    c.disabled=k>today;cell(c,k);grid.append(c)}
+  /* swipe sideways to change month */
+  let x0=null,y0=0;
+  box.ontouchstart=e=>{x0=e.touches[0].clientX;y0=e.touches[0].clientY};
+  box.ontouchend=e=>{if(x0===null)return;const dx=e.changedTouches[0].clientX-x0,dy=e.changedTouches[0].clientY-y0;x0=null;
+    if(Math.abs(dx)>50&&Math.abs(dx)>2*Math.abs(dy)&&(dx>0||off))go(dx>0?1:-1)};
+  box.replaceChildren(nav,grid);
+}
+function gym(){
+  const sets=lifts[date]||[], keys=Object.keys(lifts).filter(k=>lifts[k].length).sort();
+  $("gday").textContent=label(date);$("gnext").disabled=date>=today;$("ladd").disabled=!ready;
+  $("sets").replaceChildren(...sets.map((t,i)=>{
+    const li=el("li"), x=el("button","✕");x.setAttribute("aria-label","Remove set of "+t.n);x.disabled=!ready;
+    x.onclick=()=>setLifts(sets.filter((_,j)=>j!==i));
+    li.append(el("span",t.n),el("strong",(t.w?t.w+" kg × ":"")+t.r+" reps"),x);return li}));
+  if(!sets.length)$("sets").append(el("li",ready?"No sets for this day yet.":"Loading…","mute"));
+  const names=new Map(); for(const k of keys)for(const t of lifts[k])names.set(t.n.toLowerCase(),t.n);
+  $("exlist").replaceChildren(...[...names.values()].map(n=>new Option(n,n)));
+  const sel=names.has($("exsel").value)?$("exsel").value:[...names.keys()].at(-1);
+  $("exsel").replaceChildren(...[...names].map(([v,n])=>new Option(n,v)));
+  $("exsel").hidden=$("graphs").hidden=!sel;$("gempty").hidden=!!sel;
+  if(sel){$("exsel").value=sel;
+    /* Epley: 1RM = weight × (1 + reps / 30); a single rep is the weight itself */
+    const all=keys.flatMap(k=>lifts[k].filter(t=>t.n.toLowerCase()===sel).map(t=>[k,t]));
+    const loaded=all.some(([,t])=>t.w>0), best={};
+    for(const [k,t] of all){
+      if(loaded&&!t.w)continue;
+      const v=loaded?Math.round((t.r===1?t.w:t.w*(1+t.r/30))*10)/10:t.r;
+      best[k]=Math.max(best[k]||0,v)}
+    $("gtitle").textContent=loaded?"Estimated one-rep max (Epley), best set each day":"Most reps in one set each day";
+    drawChart($("cw"),best,loaded?"kg":"reps")}
+  months($("gmonths"),(c,k)=>{
+    const n=(lifts[k]||[]).length;
+    if(n){c.className="done hit";c.append(el("small",n+(n>1?" sets":" set")))}
+    c.setAttribute("aria-label",label(k)+(n?", "+n+" sets":", no workout"));
+    c.onclick=()=>{date=k;render();scrollTo({top:0})}});
+}
+$("exsel").onchange=gym;
+function setLifts(list){lifts[date]=list;render();write(date,dayDoc(date))}
+$("ladd").onclick=()=>{
+  const n=$("ex").value.trim(), w=+$("lw").value.replace(",","."), r=+$("lr").value;
+  if(!n)return say("Enter the name of the exercise.");
+  if(!(w>=0&&w<=1000))return say("Enter a weight from 0 to 1000 kg.");
+  if(!(Number.isInteger(r)&&r>0&&r<=1000))return say("Enter the number of reps as a whole number.");
+  say("");$("exsel").value=n.toLowerCase();setLifts([...(lifts[date]||[]),{n,w,r}]);
+  $("ex").value=$("lw").value=$("lr").value="";
+};
+function view(name){
+  for(const v of ["log","gym"]){$(v+"view").hidden=v!==name;$("t"+v).setAttribute("aria-pressed",v===name)}
+  scrollTo({top:0});
+}
+for(const v of ["log","gym"])$("t"+v).onclick=()=>view(v);
+$("gprev").onclick=()=>shift(-1);$("gnext").onclick=()=>shift(1);
+const fillGoals=()=>{for(const x of ["k","p","c","f"])if(document.activeElement!==$("g"+x))$("g"+x).value=goals[x]??""};
+$("gsave").onclick=()=>{
+  const next={};
+  for(const x of ["k","p","c","f"]){const v=$("g"+x).value;if(v==="")continue;
+    if(!(+v>0))return $("gnote").textContent="Goals need to be numbers above 0.";next[x]=Math.round(+v)}
+  /* lock past days to the goals they had before this change */
+  const old=Object.keys(days).filter(k=>k<today&&!frozen[k]);
+  for(const k of old)frozen[k]={...goals};
+  goals=next;render();
+  (async()=>{for(const k of old)await write(k,dayDoc(k));write("goals",goals)})();$("gnote").textContent="Goals saved.";
+};
+
+/* saving: one write at a time per document, always the latest value */
+const pending={}, busy={};
+async function write(id,data){
+  pending[id]=data;
+  if(busy[id])return; busy[id]=true;
+  while(pending[id]){
+    const d=pending[id];delete pending[id];
+    try{
+      if(col)await col.doc(id).set(d);
+      else localStorage.setItem("cal:"+id,JSON.stringify(d));
+      say("");
+    }catch(e){say("Couldn't save your last change. Your phone's storage may be full.")}
+  }
+  busy[id]=false;
+}
+const dayDoc=k=>({date:k,items:days[k]||[],...(weights[k]&&{w:weights[k]}),...(lifts[k]?.length&&{x:lifts[k]}),...(frozen[k]&&{goals:frozen[k]})});
+function setDay(k,items){days[k]=items;render();write(k,dayDoc(k))}
+
+function search(){
+  const q=$("q").value.trim().toLowerCase();
+  $("pick").hidden=$("custom").hidden=true;$("note").textContent="";
+  if(!q){$("results").replaceChildren();return}
+  const words=q.split(/\s+/);
+  const score=f=>{const n=f.n.toLowerCase();return (mine.includes(f)?-2000:0)+(n===q?-1000:0)+(n.startsWith(words[0])?-100:0)+(/\braw\b|cooked/.test(n)?-20:0)+n.length};
+  const hits=[...mine,...FOODS].filter(f=>words.every(w=>f.n.toLowerCase().includes(w))).map(f=>[score(f),f]).sort((a,b)=>a[0]-b[0]).slice(0,25).map(x=>x[1]);
+  $("results").replaceChildren(...hits.map(f=>{
+    const li=el("li"),b=el("button",null,"row");
+    b.append(el("span",f.n),el("span",f.k+" kcal/100 g","mute"));
+    b.onclick=()=>choose(f);li.append(b);return li}));
+  if(loading)$("results").append(el("li","Loading the food database…","mute"));
+  if(!hits.some(f=>f.n.toLowerCase()===q)){
+    const li=el("li"),b=el("button","+ Add “"+$("q").value.trim()+"” as a new food","row");
+    b.onclick=()=>{$("custom").hidden=false;$("pick").hidden=true;$("ctitle").textContent=$("q").value.trim();for(const i of ["kcal","prot","carb","fat"])$(i).value="";$("ask").hidden=!ai;$("kcal").focus()};
+    li.append(b);$("results").append(li)}
+}
+function choose(f){
+  picked=f;$("results").replaceChildren();$("custom").hidden=true;$("pick").hidden=false;
+  $("pname").textContent=f.n+" (per 100 g: "+f.k+" kcal, "+macros(f,100)+")";$("grams").value="";$("preview").textContent="";$("grams").focus();
+}
+$("q").oninput=search;
+$("grams").oninput=()=>{const g=+$("grams").value;$("preview").textContent=g>0?Math.round(g*picked.k/100)+" kcal · "+macros(picked,g):""};
+$("add").onclick=()=>{
+  const g=+$("grams").value;
+  if(!(g>0))return say("Enter how many grams you ate.");
+  say("");setDay(date,[...(days[date]||[]),{...picked,g}]);
+  $("q").value="";search();
+};
+$("grams").onkeydown=e=>{if(e.key==="Enter"&&ready)$("add").click()};
+$("save").onclick=()=>{
+  const n=$("ctitle").textContent,v=$("kcal").value,k=+v;
+  if(v===""||!(k>=0&&k<=900))return say("Enter a number from 0 to 900 kcal per 100 g.");
+  const f={n,k};
+  const m=["prot","carb","fat"].map(i=>$(i).value);
+  if(m.some(x=>x!=="")){
+    if(m.some(x=>x===""||!(+x>=0&&+x<=100)))return say("Fill in all three macros with 0 to 100 g, or leave all three empty.");
+    [f.p,f.c,f.f]=m.map(Number)}
+  say("");mine=[f,...mine.filter(m=>m.n.toLowerCase()!==n.toLowerCase())];
+  write("myfoods",{foods:mine});choose(f);
+};
+$("ask").onclick=async()=>{
+  const n=$("ctitle").textContent;$("ask").disabled=true;$("note").textContent="Estimating…";
+  try{
+    const r=await ai.json('Typical values per 100 g for this food: '+JSON.stringify(n)+'. Reply only with JSON {"kcal": number, "protein": number, "carbs": number, "fat": number}, or {"kcal": null} if it is not a food.',{modelTier:"default"});
+    if($("ctitle").textContent===n){
+      if(typeof r.kcal==="number"){for(const [i,x] of [["kcal","kcal"],["prot","protein"],["carb","carbs"],["fat","fat"]])$(i).value=typeof r[x]==="number"?Math.round(r[x]):"";$("note").textContent="This is an estimate. Check the label if you can, then tap Save."}
+      else $("note").textContent="No estimate for that. Enter the number yourself."}
+  }catch(e){$("note").textContent="Couldn't get an estimate. Enter the number yourself."}
+  $("ask").disabled=false;
+};
+const shift=n=>{const d=new Date(date+"T12:00");d.setDate(d.getDate()+n);date=key(d);render()};
+$("prev").onclick=()=>shift(-1);$("next").onclick=()=>shift(1);
+document.addEventListener("visibilitychange",()=>{const t=key(new Date());if(t!==today){if(date===today)date=t;today=t;render()}});
+
+function local(){
+  col=null;
+  try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(!k.startsWith("cal:"))continue;
+    const d=JSON.parse(localStorage.getItem(k));if(k==="cal:myfoods")mine=d.foods;else if(k==="cal:goals"){goals=d;fillGoals()}else{days[d.date]=d.items;if(d.goals)frozen[d.date]=d.goals;if(d.w)weights[d.date]=+d.w;if(d.x)lifts[d.date]=d.x}}}catch(e){}
+  ready=true;render();
+}
+render();
+fetch("foods.json").then(r=>{if(!r.ok)throw 0;return r.json()}).then(a=>{FOODS=a.map(([n,k,p,c,f])=>({n,k,p,c,f}))})
+  .catch(()=>say("Couldn't load the food database. Reopen the page to try again."))
+  .finally(()=>{loading=false;if($("pick").hidden&&$("custom").hidden)search()});
+(async()=>{
+  if(!window.claude?.use)return local();
+  claude.use("sample").then(s=>{ai=s;if(s)$("ask").hidden=false});
+  const [db,user]=await Promise.all([claude.use("db"),claude.use("user")]);
+  const uid=user&&await user.id();
+  if(!db||!uid)return local();
+  col=db.collection("data/users/"+uid);
+  let gotDays=false,gotMine=false,gotGoals=false;
+  const slow=setTimeout(()=>say("Can't reach your saved data yet."),10000);
+  const check=()=>{if(gotDays&&gotMine&&gotGoals){ready=true;clearTimeout(slow);say("")}render()};
+  const fail=()=>{clearTimeout(slow);ready=false;say("Couldn't load your saved data. Close the page and open it again.");render()};
+  col.orderBy("date","desc").limit(1000).onSnapshot(s=>{
+    const next={};s.docs.forEach(d=>{const v=d.data();if(v.date){next[v.date]=v.items||[];if(v.goals&&!busy[v.date])frozen[v.date]={...v.goals};if(!busy[v.date]){if(v.w)weights[v.date]=+v.w;else delete weights[v.date];lifts[v.date]=(v.x||[]).map(t=>({n:String(t.n),w:+t.w,r:+t.r}))}}});
+    for(const k in next)if(!busy[k])days[k]=next[k];
+    if(!s.metadata.fromCache)gotDays=true;check()},fail);
+  col.doc("goals").onSnapshot(s=>{
+    if(!busy.goals&&s.exists){goals={...s.data()};fillGoals()}
+    if(!s.metadata.fromCache)gotGoals=true;check()},fail);
+  col.doc("myfoods").onSnapshot(s=>{
+    if(!busy.myfoods&&s.exists)mine=s.data().foods||[];
+    if(!s.metadata.fromCache)gotMine=true;check()},fail);
+})();
+$("backup").onclick=()=>{
+  const data={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith("cal:"))data[k]=localStorage.getItem(k)}
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:"application/json"}));
+  a.download="calorie-log-backup-"+today+".json";a.click();
+};
+$("restore").onclick=()=>$("file").click();
+$("file").onchange=async()=>{
+  try{
+    const data=JSON.parse(await $("file").files[0].text()), rows=Object.entries(data).filter(([k,v])=>k.startsWith("cal:")&&JSON.parse(v));
+    if(!rows.length)throw 0;
+    for(const [k,v] of rows)localStorage.setItem(k,v);
+    location.reload();
+  }catch(e){say("That file isn't a backup from this app.")}
+};
+navigator.storage?.persist?.();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
+</script>
+
+</body></html>
